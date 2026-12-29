@@ -93,7 +93,7 @@ async function gestion(){
   const active = r.statut === "confirmee";
   $("gestion").innerHTML = `<h2>Réservation ${active ? "confirmée" : esc(r.statut)}</h2>
   <p>${esc(r.service)} (${r.prix} F)<br>Le ${esc(r.jour)} à ${r.heure.slice(0,5)}, coiffeur n°${r.barber}<br>Au nom de ${esc(r.nom)}</p>
-  <p><button id="copy">Copier le lien de ma réservation</button></p>
+  <p><a target="_blank" style="display:block;text-align:center;padding:12px;border-radius:6px;background:#25d366;color:#fff;font-weight:700;text-decoration:none" href="https://wa.me/2250505655046?text=${encodeURIComponent('Bonjour Barber Shop Ultra, je viens de réserver : '+r.service+', le '+r.jour+' à '+r.heure.slice(0,5)+', au nom de '+r.nom+'.')}">Prévenir le salon sur WhatsApp</a></p><p><button id="copy">Copier le lien de ma réservation</button></p>
   <p>Gardez ce lien : il permet de modifier ou d’annuler.</p>
   ${active ? `<input type="date" id="nj" min="${today()}" max="${maxJour}" value="${r.jour}"><select id="nh">${HEURES.map(h=>`<option ${h===r.heure.slice(0,5)?"selected":""}>${h}</option>`).join("")}</select>
   <button class="go" id="mod">Déplacer</button><p><button id="ann">Annuler la réservation</button></p>` : ""}
