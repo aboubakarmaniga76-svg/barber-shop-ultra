@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administration : Barber Shop Ultra</title>
+<link rel="stylesheet" href="style.css"></head><body>
+<header><h1>Administration</h1><a href="index.html">Voir le site</a></header>
+<main><p class="msg" id="msg" role="alert"></p>
+<form id="login"><input id="email" type="email" placeholder="E-mail" required><input id="mdp" type="password" placeholder="Mot de passe" required><button class="go">Se connecter</button></form>
+<div id="panel" hidden><input type="date" id="jour"><p><button id="maj">Actualiser</button> <button id="out">Déconnexion</button></p><div id="liste"></div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+async function charger(){
+  const {data, error} = await db.from("reservations").select("*, services(nom,prix)").eq("jour", $("jour").value).order("heure");
+  if (error) return $("msg").textContent = error.message;
+  $("liste").innerHTML = data.map(r => `<div class="box" data-id="${r.id}"><b>${r.heure.slice(0,5)}, coiffeur ${r.barber}</b><br>${esc(r.nom)}, <a href="tel:${esc(r.telephone)}">${esc(r.telephone)}</a><br>${esc(r.services.nom)} (${r.services.prix} F)
+  <select class="s">${["confirmee","terminee","annulee"].map(s=>`<option ${s===r.statut?"selected":""}>${s}</option>`).join("")}</select>
+  <input type="date" class="j" value="${r.jour}"><select class="h">${HEURES.map(h=>`<option ${h===r.heure.slice(0,5)?"selected":""}>${h}</option>`).join("")}</select>
+  <button class="go">Enregistrer</button></div>`).join("") || "Aucune réservation ce jour (ou compte non autorisé).";
+}
+$("liste").onclick = async e => {
+  if (!e.target.classList.contains("go")) return;
+  const d = e.target.closest(".box"), v = c => d.querySelector(c).value;
+  const {error} = await db.from("reservations").update({statut:v(".s"), jour:v(".j"), heure:v(".h")}).eq("id", d.dataset.id);
+  $("msg").textContent = error ? (error.code === "23505" ? "Ce coiffeur est déjà pris à cette heure." : error.message) : "Enregistré.";
+  if (!error) charger();
+};
+async function etat(){
+  const {data} = await db.auth.getSession(), ok = !!data.session;
+  $("login").hidden = ok; $("panel").hidden = !ok;
+  if (ok) charger();
+}
+$("login").onsubmit = async e => { e.preventDefault(); const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("mdp").value}); $("msg").textContent = error ? "Identifiants refusés." : ""; etat(); };
+$("out").onclick = async () => { await db.auth.signOut(); $("liste").innerHTML = ""; etat(); };
+$("jour").value = today(); $("jour").onchange = charger; $("maj").onclick = charger;
+etat();
+</script></body></html>

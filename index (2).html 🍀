@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barber Shop Ultra : réservation</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><h1>BARBER SHOP ULTRA ⚔️</h1>
+<p>Coiffure homme, tous styles. 4 coiffeurs, 7j/7 de 08h à 23h.<br>
+<a href="tel:+2250505655046">+225 05 05 65 50 46</a></p></header>
+<main>
+<p class="msg" id="msg" role="alert"></p>
+<div id="resa">
+<section><h2>Choisissez une prestation</h2><div id="services">Chargement…</div></section>
+<section><h2>Choisissez la date et l’heure</h2>
+<div class="box"><p><button id="prev" aria-label="Mois précédent">‹</button> <b id="mois"></b> <button id="next" aria-label="Mois suivant">›</button></p><div class="grid" id="cal"></div></div>
+<div class="slots" id="slots"></div></section>
+<section><h2>Vos coordonnées</h2>
+<form id="form">
+<input id="nom" placeholder="Nom et prénom" required minlength="2" maxlength="60">
+<input id="tel" type="tel" placeholder="Téléphone (10 chiffres)" required>
+<input id="email" type="email" placeholder="E-mail (facultatif)" maxlength="100">
+<button class="go" id="ok">Réserver</button></form></section>
+</div>
+<section id="gestion" class="box" hidden></section>
+<p><a href="admin.html">Espace administrateur</a></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+let service, jour, heure, mois = new Date(today().slice(0,7) + "-01T00:00:00Z");
+const code = new URLSearchParams(location.search).get("code");
+const say = t => { $("msg").textContent = t; if (t) scrollTo(0,0); };
+const maxJour = new Date(Date.now() + 60*864e5).toISOString().slice(0,10);
+
+async function loadServices(){
+  const {data, error} = await db.from("services").select("*").order("prix");
+  if (error) return say("Connexion impossible. Appelez le salon.");
+  $("services").innerHTML = data.map(s => `<button class="item" data-id="${s.id}"><b>${esc(s.nom)} : ${s.prix} F</b><br>${esc(s.description)} (30 min)</button>`).join("");
+  $("services").onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    service = Number(b.dataset.id);
+    [...$("services").children].forEach(x => x.classList.toggle("sel", x === b));
+  };
+}
+function calendrier(){
+  $("mois").textContent = mois.toLocaleDateString("fr-FR",{month:"long",year:"numeric",timeZone:"UTC"});
+  const y = mois.getUTCFullYear(), m = mois.getUTCMonth();
+  let h = ["L","M","M","J","V","S","D"].map(d => `<b>${d}</b>`).join("") + "<i></i>".repeat((mois.getUTCDay()+6)%7);
+  for (let d = 1; d <= new Date(Date.UTC(y,m+1,0)).getUTCDate(); d++){
+    const iso = new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
+    h += `<button data-d="${iso}" class="${iso===jour?"sel":""}" ${iso<today()||iso>maxJour?"disabled":""}>${d}</button>`;
+  }
+  $("cal").innerHTML = h;
+}
+async function creneaux(){
+  heure = null;
+  if (!jour) return;
+  const demande = jour;
+  $("slots").textContent = "Chargement…";
+  const {data, error} = await db.rpc("get_dispo", {p_jour: demande});
+  if (demande !== jour) return;
+  if (error) return $("slots").textContent = "Erreur, réessayez.";
+  $("slots").innerHTML = data.map(c => `<button data-h="${c.heure.slice(0,5)}" ${c.libres?"":"disabled"}>${c.heure.slice(0,5)}</button>`).join("") || "Aucun créneau ce jour.";
+}
+$("cal").onclick = e => { const d = e.target.dataset.d; if (d){ jour = d; calendrier(); creneaux(); } };
+$("slots").onclick = e => { const h = e.target.dataset.h; if (h){ heure = h; [...$("slots").children].forEach(x => x.classList.toggle("sel", x === e.target)); } };
+$("prev").onclick = () => { mois.setUTCMonth(mois.getUTCMonth()-1); calendrier(); };
+$("next").onclick = () => { mois.setUTCMonth(mois.getUTCMonth()+1); calendrier(); };
+
+async function envoyerEmail(r){
+  const c = CONFIG.EMAILJS;
+  if (!c.publicKey || !r.email) return;
+  await fetch("https://api.emailjs.com/api/v1.0/email/send", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({service_id:c.service, template_id:c.template, user_id:c.publicKey, template_params:r})}).catch(()=>{});
+}
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  if (!service || !jour || !heure) return say("Choisissez une prestation, une date et une heure.");
+  $("ok").disabled = true; say("");
+  const nom = $("nom").value, email = $("email").value;
+  const {data, error} = await db.rpc("reserver", {p_service:service, p_jour:jour, p_heure:heure, p_nom:nom, p_tel:$("tel").value, p_email:email});
+  $("ok").disabled = false;
+  if (error){ say(error.code === "P0001" ? error.message : "Réservation non confirmée. Vérifiez la connexion ou appelez le salon avant de réessayer."); return creneaux(); }
+  const lien = location.origin + location.pathname + "?code=" + data;
+  envoyerEmail({nom, email, jour, heure, lien});
+  location.href = lien;
+};
+async function gestion(){
+  $("resa").hidden = true; $("gestion").hidden = false;
+  const {data, error} = await db.rpc("ma_resa", {p_code: code});
+  const r = data && data[0];
+  if (error || !r) return $("gestion").textContent = "Réservation introuvable.";
+  const active = r.statut === "confirmee";
+  $("gestion").innerHTML = `<h2>Réservation ${active ? "confirmée" : esc(r.statut)}</h2>
+  <p>${esc(r.service)} (${r.prix} F)<br>Le ${esc(r.jour)} à ${r.heure.slice(0,5)}, coiffeur n°${r.barber}<br>Au nom de ${esc(r.nom)}</p>
+  <p><button id="copy">Copier le lien de ma réservation</button></p>
+  <p>Gardez ce lien : il permet de modifier ou d’annuler.</p>
+  ${active ? `<input type="date" id="nj" min="${today()}" max="${maxJour}" value="${r.jour}"><select id="nh">${HEURES.map(h=>`<option ${h===r.heure.slice(0,5)?"selected":""}>${h}</option>`).join("")}</select>
+  <button class="go" id="mod">Déplacer</button><p><button id="ann">Annuler la réservation</button></p>` : ""}
+  <p><a href="index.html">Nouvelle réservation</a></p>`;
+  $("copy").onclick = () => navigator.clipboard.writeText(location.href).then(() => $("copy").textContent = "Lien copié");
+  if (!active) return;
+  const agir = async (fn, args, ok) => { const {error} = await db.rpc(fn, args); if (error) return say(error.message); await gestion(); say(ok); };
+  $("mod").onclick = () => agir("modifier", {p_code:code, p_jour:$("nj").value, p_heure:$("nh").value}, "Réservation déplacée.");
+  $("ann").onclick = e => { if (e.target.dataset.sur) return agir("annuler", {p_code:code}, "Réservation annulée."); e.target.dataset.sur = 1; e.target.textContent = "Toucher encore pour confirmer l’annulation"; };
+}
+if (code) gestion(); else { loadServices(); calendrier(); }
+</script></body></html>
