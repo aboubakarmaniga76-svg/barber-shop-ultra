@@ -110,4 +110,4 @@ async function gestion(){
   $("ann").onclick = e => { if (e.target.dataset.sur) return agir("annuler", {p_code:code}, "Réservation annulée."); e.target.dataset.sur = 1; e.target.textContent = "Toucher encore pour confirmer l’annulation"; };
 }
 if (code) gestion(); else { loadServices(); calendrier(); }
-</script></body></html>
+</script><script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script></body></html>
